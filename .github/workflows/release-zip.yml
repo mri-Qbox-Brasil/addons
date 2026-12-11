@@ -1,0 +1,44 @@
+name: Release zip
+
+# The recipe downloads releases/latest/download/addons.zip: a CDN asset is much faster than the branch zip from codeload.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-zip
+  cancel-in-progress: false
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build addons.zip
+        run: zip -r -q addons.zip . -x '.git/*' '.github/*' '.gitattributes' '.gitignore'
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" addons.zip \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes "Commit ${GITHUB_SHA::7}" \
+            --latest
+
+      - name: Keep only the last 3 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' |
+          while read -r old; do
+            gh release delete "$old" --yes --cleanup-tag
+          done
